@@ -2,7 +2,7 @@
 // Cada fotograma se alinea con el mapa usando las fichas ya conocidas (RANSAC de similitud:
 // escala + giro + desplazamiento) y cada ficha va sumando votos hasta quedar fijada.
 (function (root) {
-  const FIX_SCORE = 1.8, FIX_RATIO = 0.7, MIN_W = 34;   // px de ficha en el fotograma para poder leerla bien
+  const FIX_SCORE = 1.8, FIX_RATIO = 0.7; let MIN_W = 24, DEDUPE = 0.6;   // px de ficha en el fotograma para poder leerla bien
 
   const keyOf = d => d.num === 0 ? 'J' : d.num + '-' + d.color;
   const median = a => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
@@ -10,8 +10,37 @@
   // similitud como número complejo: q = a*p + t
   const cmul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
   const cdiv = (a, b) => { const d = b[0] * b[0] + b[1] * b[1] + 1e-9; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; };
-  const apply = (T, x, y) => { const r = cmul(T.a, [x, y]); return [r[0] + T.t[0], r[1] + T.t[1]]; };
+  const apply = (T, x, y) => {
+    if (T.H) { const H = T.H, w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w]; }
+    const r = cmul(T.a, [x, y]); return [r[0] + T.t[0], r[1] + T.t[1]];
+  };
+  // dirección y escala local (con homografía dependen del punto)
+  const rotateAt = (T, x, y, ux, uy) => { const p = apply(T, x, y), q = apply(T, x + ux * 10, y + uy * 10), n = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / n, (q[1] - p[1]) / n]; };
+  const scaleAt = (T, x, y) => { const p = apply(T, x, y), q = apply(T, x + 10, y), r = apply(T, x, y + 10); return (Math.hypot(q[0] - p[0], q[1] - p[1]) + Math.hypot(r[0] - p[0], r[1] - p[1])) / 20; };
   const rotate = (T, ux, uy) => { const s = Math.hypot(T.a[0], T.a[1]) + 1e-9; const r = cmul([T.a[0] / s, T.a[1] / s], [ux, uy]); return r; };
+
+  // Homografía (plano de la mesa visto desde otro punto): DLT normalizado por mínimos cuadrados
+  function fitH(pairs) {
+    const norm = pts => { let mx = 0, my = 0; for (const p of pts) { mx += p[0]; my += p[1]; } mx /= pts.length; my /= pts.length;
+      let d = 0; for (const p of pts) d += Math.hypot(p[0] - mx, p[1] - my); const s = Math.SQRT2 / (d / pts.length || 1); return [s, mx, my]; };
+    const [sp, px, py] = norm(pairs.map(p => p[0])), [sq, qx, qy] = norm(pairs.map(p => p[1]));
+    const A = Array.from({ length: 8 }, () => Array(9).fill(0));
+    for (const [p, q] of pairs) {
+      const x = (p[0] - px) * sp, y = (p[1] - py) * sp, u = (q[0] - qx) * sq, v = (q[1] - qy) * sq;
+      const rows = [[x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]];
+      for (const r of rows) for (let i = 0; i < 8; i++) { for (let j = 0; j < 8; j++) A[i][j] += r[i] * r[j]; A[i][8] += r[i] * r[8]; }
+    }
+    for (let c = 0; c < 8; c++) {   // Gauss con pivote
+      let piv = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+      if (Math.abs(A[piv][c]) < 1e-12) return null; [A[c], A[piv]] = [A[piv], A[c]];
+      for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 9; k++) A[r][k] -= f * A[c][k]; }
+    }
+    const h = A.map((r, i) => r[8] / r[i]).concat([1]);
+    // deshacer normalización: H = Tq^-1 * Hn * Tp
+    const Tp = [sp, 0, -sp * px, 0, sp, -sp * py, 0, 0, 1], Tqi = [1 / sq, 0, qx, 0, 1 / sq, qy, 0, 0, 1];
+    const mul = (a, b) => { const o = Array(9).fill(0); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) o[3 * i + j] += a[3 * i + k] * b[3 * k + j]; return o; };
+    const H = mul(Tqi, mul(h, Tp)); return { H: H.map(x => x / H[8]) };
+  }
 
   function fit(pairs) {
     let px = 0, py = 0, qx = 0, qy = 0;
@@ -94,6 +123,13 @@
       const visible = Math.min(D.length, M.length);
       if (r.n < Math.max(2, Math.round(0.35 * visible))) return null;
       const sc = Math.hypot(T.a[0], T.a[1]); if (sc < 0.3 || sc > 3.5) return null;
+      if (r.pairs.length >= 8) {   // con suficientes parejas, homografía (corrige la perspectiva)
+        const Hm = fitH(r.pairs);
+        if (Hm) {
+          const err = T2 => r.pairs.reduce((a, [p, q]) => { const m = apply(T2, p[0], p[1]); return a + Math.hypot(m[0] - q[0], m[1] - q[1]); }, 0);
+          if (err(Hm) < err(T)) return Hm;
+        }
+      }
       return T;
     }
 
@@ -112,14 +148,13 @@
         }
       }
       this.lost = 0; this.frames++;
-      const sc = Math.hypot(T.a[0], T.a[1]);
       const out = [];
       const taken = new Set();
       // asociar por cercanía (primero las detecciones más seguras)
       const order = dets.map((d, i) => i).sort((i, j) => dets[j].pn - dets[i].pn);
       for (const i of order) {
         const d = dets[i];
-        const [x, y] = apply(T, d.cx, d.cy), u = rotate(T, d.ux, d.uy), w = d.w * sc;
+        const [x, y] = apply(T, d.cx, d.cy), u = rotateAt(T, d.cx, d.cy, d.ux, d.uy), w = d.w * scaleAt(T, d.cx, d.cy);
         let best = null, bd = Infinity, near = Infinity, flipped = false;
         for (const t of this.tiles) {
           const dd = Math.hypot(t.x - x, t.y - y);
@@ -147,8 +182,22 @@
       return { ok: true, T, matched: out };
     }
 
+    // Dos fichas reales no pueden solaparse: las que están a menos de 0,8 anchos son la misma
+    dedupe() {
+      const T = this.tiles.slice().sort((a, b) => b.seen - a.seen), keep = [];
+      for (const t of T) {
+        const k = keep.find(o => Math.hypot(o.x - t.x, o.y - t.y) < DEDUPE * Math.max(o.w, t.w));
+        if (!k) { keep.push(t); continue; }
+        for (const [key, v] of t.votes) k.votes.set(key, (k.votes.get(key) || 0) + v);
+        if (t.sn) { if (!k.sn) { k.sn = t.sn.slice(); k.sc = t.sc.slice(); k.np = t.np; } else { t.sn.forEach((p, i) => k.sn[i] += p); t.sc.forEach((p, i) => k.sc[i] += p); k.np += t.np; } }
+        k.seen += t.seen; k.small = k.small && t.small;
+      }
+      this.tiles = keep;
+    }
+
     // Fichas finales (descarta las vistas pocas veces y con poca confianza)
     result() {
+      this.dedupe();
       return this.tiles.map(t => ({ t, s: this.status(t) }))
         .filter(o => o.s.key && o.s.total >= 0.6 && (o.t.seen >= 2 || o.s.score >= 0.9))
         .map(({ t, s }) => {
@@ -165,6 +214,6 @@
     }
   }
 
-  const api = { World, keyOf };
+  const api = { World, keyOf, setMinW: w => { MIN_W = w; }, setDedupe: d => { DEDUPE = d; } };
   if (typeof module !== 'undefined') module.exports = api; else root.LiveScan = api;
 })(this);

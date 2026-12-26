@@ -421,7 +421,7 @@
       setStatus(`Faltan ${pend} fichas por leer claras: enfoca las que parpadean en naranja`);
       toast(`Enfoca las ${pend} fichas naranjas · pulsa otra vez para calcular con lo que hay`, 4000);
       $('scanBtn').textContent = '■ Calcular igualmente';
-      armTimer = setTimeout(() => { armed = false; if (scanning) $('scanBtn').textContent = '■ Terminar y calcular'; }, 6000);
+      armTimer = setTimeout(() => { armed = false; if (scanning) $('scanBtn').textContent = '■ Terminar y calcular'; }, 10000);
       return;
     }
     armed = false; clearTimeout(armTimer);

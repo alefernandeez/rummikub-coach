@@ -141,8 +141,8 @@ def group_sets(tiles):
             # vecino a lo largo del eje "derecha" de la ficha (lado largo con lado largo)
             rx, ry = -a['uy'], a['ux']
             along = abs(dx * rx + dy * ry); across = abs(dx * a['ux'] + dy * a['uy'])
-            same_dir = a['ux'] * b['ux'] + a['uy'] * b['uy'] > 0.7
-            if same_dir and along < wm * 1.45 and across < wm * 0.55: parent[find(i)] = find(j)
+            same_dir = abs(a['ux'] * b['ux'] + a['uy'] * b['uy']) > 0.7
+            if same_dir and along < wm * 1.45 and across < wm * 0.6: parent[find(i)] = find(j)
     groups = {}
     for i in range(n): groups.setdefault(find(i), []).append(tiles[i])
     sets = []

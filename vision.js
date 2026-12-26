@@ -143,8 +143,9 @@
       const a = tiles[i], b = tiles[j], wm = (a.w + b.w) / 2;
       const dx = b.cx - a.cx, dy = b.cy - a.cy, rx = -a.uy, ry = a.ux;
       const along = Math.abs(dx * rx + dy * ry), across = Math.abs(dx * a.ux + dy * a.uy);
-      const same = a.ux * b.ux + a.uy * b.uy > 0.7;
-      if (same && along < wm * 1.45 && across < wm * 0.55) parent[find(i)] = find(j);
+      // paralelas u opuestas: una ficha leída del revés sigue siendo del mismo set
+      const same = Math.abs(a.ux * b.ux + a.uy * b.uy) > 0.7;
+      if (same && along < wm * 1.45 && across < wm * 0.6) parent[find(i)] = find(j);
     }
     const groups = new Map();
     tiles.forEach((t, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(t); });
@@ -253,7 +254,8 @@
     const ms = Math.round(performance.now() - t0);
     if (mode === 'rack') return { rack: rackFilter(tiles, src.height, src.width, src), all: tiles, ms };
     // fuera detecciones dudosas y aisladas (suelen ser falsos positivos fuera de la mesa)
-    const sets = groupSets(tiles).filter(g => !(g.length === 1 && g[0].pn < 0.7));
+    const rk = new Set(rackFilter(tiles, src.height, src.width, src));   // el atril no es mesa
+    const sets = groupSets(tiles.filter(t => !rk.has(t))).filter(g => !(g.length === 1 && g[0].pn < 0.7));
     return { sets, all: sets.flat(), ms };
   }
 
