@@ -115,9 +115,12 @@
     for (let i = 0; i < dets.length; i += 32) res.push(...await runCls(src, dets.slice(i, i + 32)));
     const flipped = dets.map((d, i) => i).filter(i => res[i].flip[1] > 0.5);
     if (flipped.length) {
-      flipped.forEach(i => { dets[i].ux *= -1; dets[i].uy *= -1; });
-      const r2 = await runCls(src, flipped.map(i => dets[i]));
-      flipped.forEach((i, k) => res[i] = r2[k]);
+      const r2 = await runCls(src, flipped.map(i => ({ ...dets[i], ux: -dets[i].ux, uy: -dets[i].uy })));
+      const best = a => Math.max(...a.slice(0, 14));
+      flipped.forEach((i, k) => {
+        // solo se gira si la lectura girada es más segura (fichas casi simétricas como 11 confunden al detector de giro)
+        if (best(r2[k].num) > best(res[i].num) + 0.05) { dets[i].ux *= -1; dets[i].uy *= -1; res[i] = r2[k]; }
+      });
     }
     const out = [];
     const mL = median(res.map(r => r.lab[0])), mA = median(res.map(r => r.lab[1])), mB = median(res.map(r => r.lab[2]));

@@ -17,3 +17,21 @@ puede seguir afinando aunque se pierdan los `.pt`.
 | Foto 26-dic, atril | 5/8 | 4/8 |
 
 Problema conocido: con luz cálida, el naranja se confunde con el amarillo (6 naranja → amarillo).
+
+## Ronda 2: tres vídeos (26-dic-2026)
+
+Vídeos 1 y 3: mesa + atril; vídeo 2: solo atril. Se aparta el final de cada vídeo para medir.
+Las etiquetas apartadas salen del detector anterior (sesgo a su favor), por eso se comprueba también con
+fotos etiquetadas a mano y con el atril del vídeo 2 comparado con sus 7 fichas reales.
+
+| Prueba | Original | Ronda 1 | Ronda 2 (subida) |
+|---|---|---|---|
+| Vídeo 1 apartado | 77 % | 97 % | 89 % |
+| Vídeo 2 apartado | 64 % | 92 % | 97 % |
+| Vídeo 3 apartado (18 sets) | 73 % | 87 % | 98 % |
+| Mantel: falsos positivos | 37/100 | 4/100 | 0/100 |
+| Foto 19-nov, mesa (fichas inventadas) | 39/53 (4) | 37/53 (1) | 39/53 (0) |
+| Atril vídeo 2, fichas reales (20 fotogramas) | 32 | — | 46 |
+
+Arreglo de lógica: una ficha casi simétrica (11) hacía dudar al detector de giro; se giraba por una
+milésima y el filtro de crema la descartaba. Ahora solo se gira si la lectura girada es claramente mejor (+0,05).

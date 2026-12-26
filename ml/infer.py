@@ -57,9 +57,13 @@ class Pipeline:
         n, c, f, lab = run(dets)
         flipped = [i for i in range(len(dets)) if f[i, 1] > 0.5]
         if flipped:
-            for i in flipped: dets[i]['ux'] *= -1; dets[i]['uy'] *= -1
-            n2, c2, f2, l2 = run([dets[i] for i in flipped])
-            for k, i in enumerate(flipped): n[i], c[i], f[i], lab[i] = n2[k], c2[k], f2[k], l2[k]
+            cand = [dict(dets[i], ux=-dets[i]['ux'], uy=-dets[i]['uy']) for i in flipped]
+            n2, c2, f2, l2 = run(cand)
+            for k, i in enumerate(flipped):
+                # solo se gira si la lectura girada es más segura (fichas casi simétricas como 11 confunden al detector de giro)
+                if n2[k][:14].max() > n[i][:14].max() + 0.05:
+                    dets[i]['ux'] *= -1; dets[i]['uy'] *= -1
+                    n[i], c[i], f[i], lab[i] = n2[k], c2[k], f2[k], l2[k]
         out = []
         med = np.median(lab, 0)
         for i, d in enumerate(dets):
