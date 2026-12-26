@@ -36,7 +36,12 @@ class Pipeline:
             dets.append(dict(cx=cx * 4 / sc, cy=cy * 4 / sc, ux=ux / n, uy=uy / n, w=w / sc, score=float(hm[y, x_])))
         dets.sort(key=lambda d: -d['score']); keep = []
         for d in dets:
-            if not any(math.hypot(k['cx'] - d['cx'], k['cy'] - d['cy']) < 0.5 * max(k['w'], d['w']) for k in keep): keep.append(d)
+            dup = False
+            for k in keep:
+                dx, dy = d['cx'] - k['cx'], d['cy'] - k['cy']; w = max(k['w'], d['w'])
+                along = abs(dx * k['ux'] + dy * k['uy']); across = abs(dx * k['uy'] - dy * k['ux'])
+                if along < 0.8 * w and across < 0.45 * w: dup = True; break   # la ficha es 1,4 veces más alta que ancha
+            if not dup: keep.append(d)
         return keep
 
     def classify(s, img, dets):
@@ -145,8 +150,9 @@ def group_sets(tiles):
 
 def rack_filter(tiles):
     if not tiles: return tiles
-    ref = max(tiles, key=lambda t: t['w']); h = ref['w'] * 1.4
-    r = [t for t in tiles if t['w'] >= 0.7 * ref['w'] and t['uy'] < -0.7 and abs(t['cy'] - ref['cy']) < 1.5 * h]
+    up = [t for t in tiles if t['uy'] < -0.7 and t['pn'] >= 0.5] or [t for t in tiles if t['uy'] < -0.7] or tiles
+    ref = max(up, key=lambda t: t['w']); h = ref['w'] * 1.4
+    r = [t for t in tiles if t['w'] >= 0.62 * ref['w'] and t['uy'] < -0.7 and abs(t['cy'] - ref['cy']) < 1.5 * h]
     return sorted(r, key=lambda t: t['cx'])
 
 def fmt(t):

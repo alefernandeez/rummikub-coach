@@ -63,7 +63,10 @@
     // supresión de duplicados: dos centros dentro de la misma ficha
     dets.sort((a, b) => b.score - a.score);
     const keep = [];
-    for (const d of dets) if (!keep.some(k => Math.hypot(k.cx - d.cx, k.cy - d.cy) < 0.5 * Math.max(k.w, d.w))) keep.push(d);
+    for (const d of dets) if (!keep.some(k => {
+      const dx = d.cx - k.cx, dy = d.cy - k.cy, w = Math.max(k.w, d.w);
+      return Math.abs(dx * k.ux + dy * k.uy) < 0.8 * w && Math.abs(dx * k.uy - dy * k.ux) < 0.45 * w;   // ficha 1,4 veces más alta que ancha
+    })) keep.push(d);
     return keep;
   }
 
@@ -147,9 +150,10 @@
 
   function rackFilter(tiles) {
     if (!tiles.length) return tiles;
-    const ref = tiles.reduce((a, b) => b.w > a.w ? b : a), h = ref.w * 1.4;
+    const up = tiles.filter(t => t.uy < -0.7 && t.pn >= 0.5), pool = up.length ? up : tiles.filter(t => t.uy < -0.7).length ? tiles.filter(t => t.uy < -0.7) : tiles;
+    const ref = pool.reduce((a, b) => b.w > a.w ? b : a), h = ref.w * 1.4;
     // fichas de pie, grandes (las más cercanas) y en la franja del atril (admite atril de dos pisos)
-    const r = tiles.filter(t => t.w >= 0.7 * ref.w && t.uy < -0.7 && Math.abs(t.cy - ref.cy) < 1.5 * h);
+    const r = tiles.filter(t => t.w >= 0.62 * ref.w && t.uy < -0.7 && Math.abs(t.cy - ref.cy) < 1.5 * h);
     return r.sort((a, b) => Math.abs(a.cy - b.cy) > h * 0.6 ? a.cy - b.cy : a.cx - b.cx);
   }
 
