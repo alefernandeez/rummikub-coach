@@ -232,18 +232,7 @@
     const sheet = $('sheet');
     const draw = () => {
       sheet.innerHTML = `<div class="title"><span>Corregir ficha</span><small>${where==='hand'?'atril':'mesa'}</small></div>`;
-      if (t.alt && t.alt.length) {
-        const ab = document.createElement('div'); ab.className = 'row'; ab.style.margin = '0 0 12px';
-        const lb = document.createElement('span'); lb.className = 'note'; lb.textContent = 'Puede ser:'; ab.appendChild(lb);
-        t.alt.forEach(([n, c, p]) => {
-          const b = document.createElement('button'); b.className = 'btn ghost small'; b.style.display = 'flex'; b.style.alignItems = 'center'; b.style.gap = '6px';
-          const el = tileEl(n === 0 ? { joker: true } : { c, n }); el.style.cursor = 'pointer'; b.appendChild(el);
-          const pct = document.createElement('span'); pct.textContent = p + '%'; b.appendChild(pct);
-          b.onclick = () => set(n === 0 ? { joker: true } : { c, n });
-          ab.appendChild(b);
-        });
-        sheet.appendChild(ab);
-      }
+
       const cb = document.createElement('div'); cb.className='colors';
       ed().names.forEach((n,ci)=>{ const b=document.createElement('button'); b.textContent=n; b.style.background=ed().css[ci]; b.className=ci===selC?'on':''; b.onclick=()=>{selC=ci; draw();}; cb.appendChild(b); });
       const jb=document.createElement('button'); jb.textContent='☺ Comodín'; jb.style.background='#6b4e9b'; jb.onclick=()=>set({joker:true}); cb.appendChild(jb);
@@ -340,9 +329,12 @@
     for (const m of marks.items) {
       const px = ox + (m.cx - dx * k) * sc, py = oy + (m.cy - dy * k) * sc, rad = Math.max(10 * dpr, m.r * sc);
       x.lineWidth = 3 * dpr;
-      x.strokeStyle = m.lost ? 'rgba(255,255,255,.6)' : m.fixed ? '#2ee66b' : '#ff9f1c';
-      x.fillStyle = m.fixed ? 'rgba(46,230,107,.28)' : 'rgba(255,159,28,.18)';
-      x.beginPath(); x.arc(px, py, rad, 0, 7); x.fill(); x.stroke();
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 180);
+      x.lineWidth = (m.fixed || m.lost ? 3 : 3 + 3 * pulse) * dpr;
+      x.strokeStyle = m.lost ? 'rgba(255,255,255,.6)' : m.fixed ? '#2ee66b' : `rgba(255,159,28,${0.55 + 0.45 * pulse})`;
+      x.fillStyle = m.fixed ? 'rgba(46,230,107,.28)' : `rgba(255,159,28,${0.1 + 0.2 * pulse})`;
+      x.beginPath(); x.arc(px, py, rad * (m.fixed ? 1 : 1 + 0.12 * pulse), 0, 7); x.fill(); x.stroke();
+      if (!m.fixed && !m.lost) { x.fillStyle = '#ff9f1c'; x.beginPath(); x.arc(px, py - rad - 9 * dpr, 11 * dpr, 0, 7); x.fill(); x.fillStyle = '#fff'; x.fillText('?', px, py - rad - 9 * dpr); }
       if (m.lbl) { x.fillStyle = '#fff'; x.beginPath(); x.arc(px, py - rad - 9 * dpr, 11 * dpr, 0, 7); x.fill(); x.fillStyle = m.col; x.fillText(m.lbl, px, py - rad - 9 * dpr); }
     }
   }
@@ -382,7 +374,7 @@
     const W = worlds[focus], c = W.counts();
     if (!dets.length) return focus === 'rack' ? 'Apunta a tu atril' : 'Apunta a la mesa';
     if (!res.ok) return W.lost >= 2 ? 'No reconozco la zona: vuelve a enfocar fichas verdes y muévete más despacio' : 'Mantén el móvil quieto…';
-    if (c.pending) return `Acércate a las ${c.pending} fichas naranjas hasta que se pongan verdes`;
+    if (c.pending) return `Enfoca de cerca las ${c.pending} fichas que parpadean en naranja`;
     return focus === 'rack' ? '¡Atril completo! Cambia a Mesa' : 'Mesa leída. Recorre las zonas que falten o pulsa Terminar';
   }
 
@@ -420,7 +412,19 @@
     $('camWrap').classList.add('on'); updateStats(); setStatus(hint({ ok: true }, [1]));
     loop();
   }
+  let armed = false, armTimer = null;
   async function stopScan() {
+    const pend = worlds.rack.counts().pending + worlds.table.counts().pending;
+    if (pend > 0 && !armed) {
+      // no pregunta qué ficha es: pide enfocar las que aún no están claras
+      armed = true; clearTimeout(armTimer);
+      setStatus(`Faltan ${pend} fichas por leer claras: enfoca las que parpadean en naranja`);
+      toast(`Enfoca las ${pend} fichas naranjas · pulsa otra vez para calcular con lo que hay`, 4000);
+      $('scanBtn').textContent = '■ Calcular igualmente';
+      armTimer = setTimeout(() => { armed = false; if (scanning) $('scanBtn').textContent = '■ Terminar y calcular'; }, 6000);
+      return;
+    }
+    armed = false; clearTimeout(armTimer);
     scanning = false; stopCam(); clearLive();
     $('scanBtn').textContent = '▶ Empezar a escanear'; $('scanBtn').classList.remove('stop'); $('camWrap').classList.remove('on');
     syncState();
@@ -440,7 +444,7 @@
     const r = await Vision.analyze(c, focus); worlds[focus].reset(); worlds[focus].addFrame(focus === 'rack' ? r.rack : r.all);
     // una sola foto: lo leído con buena confianza cuenta como fijado
     for (const t of worlds[focus].tiles) for (const [kk, v] of t.votes) t.votes.set(kk, v * 2);
-    updateStats(); syncState(); logScan(focus, c, r); toast('Foto leída: revisa las fichas naranjas');
+    updateStats(); syncState(); logScan(focus, c, r); toast('Foto leída');
   };
 
   // ---------- registro de datos para reentrenar (solo en este móvil) ----------
@@ -541,20 +545,20 @@
     lastResult = res;
     const box = $('result'); box.innerHTML=''; box.classList.remove('hidden');
     const add = (html, cls) => { const e=document.createElement(cls&&cls.tag||'p'); if(cls&&cls.c) e.className=cls.c; e.innerHTML=html; box.appendChild(e); return e; };
-    if (bad) add(`⚠️ Hay ${bad} set${bad>1?'s':''} de la mesa que no son válidos. Revísalos (en rojo) para que la jugada sea fiable.`, {c:'note warn'});
+    if (bad) add(`⚠️ Hay ${bad} set${bad>1?'s':''} de la mesa que no son válidos. Vuelve a escanearlos de cerca para que la jugada sea fiable.`, {c:'note warn'});
     if (res.over) {
-      add('Revisa la lectura', {tag:'h2'});
-      add('Estas fichas aparecen más veces de las que existen en el juego: ' + res.over.map(o => `${o.n} ${ed().names[o.c].toLowerCase()} (×${o.count})`).join(', ') + '. Corrige las repetidas y vuelve a calcular.', {c:'note warn'});
+      add('Vuelve a escanear', {tag:'h2'});
+      add('Estas fichas aparecen más veces de las que existen en el juego: ' + res.over.map(o => `${o.n} ${ed().names[o.c].toLowerCase()} (×${o.count})`).join(', ') + '. Vuelve a escanear enfocando esas fichas de cerca.', {c:'note warn'});
     } else if (!res.possible) {
       add('Roba una ficha', {tag:'h2'});
-      add(res.meldMode ? 'Aún no puedes sumar 30 puntos con combinaciones de tu atril.' : (res.tableInvalid && bad ? 'La mesa leída no cuadra: corrige los sets en rojo.' : 'Ninguna reorganización de la mesa te permite colocar fichas.'), {c:'note'});
+      add(res.meldMode ? 'Aún no puedes sumar 30 puntos con combinaciones de tu atril.' : (res.tableInvalid && bad ? 'La mesa leída no cuadra: vuelve a escanear enfocando los sets en rojo.' : 'Ninguna reorganización de la mesa te permite colocar fichas.'), {c:'note'});
     } else {
       const title = res.mode==='provisional' ? `Jugada provisional: ${res.played} ficha${res.played>1?'s':''} (${res.points} pts)`
                   : res.mode==='meld' ? `Primera bajada: ${res.played} fichas (${res.points} pts)`
                   : res.mode==='simple' ? `Coloca ${res.played} ficha${res.played>1?'s':''} (${res.points} pts)`
                   : `Jugada máxima: ${res.played} fichas (${res.points} pts)`;
       add(title, {tag:'h2'});
-      add(res.mode==='provisional' ? 'Hay sets mal leídos (en rojo): esta jugada no los toca. Corrígelos para ver la jugada óptima.'
+      add(res.mode==='provisional' ? 'Hay sets que no he leído claros (en rojo): esta jugada no los toca. Escanéalos de cerca para ver la jugada óptima.'
         : res.mode==='meld' ? 'Solo con fichas de tu atril. La mesa no se toca.'
         : res.mode==='simple' ? 'Sin romper ningún set: solo añades fichas o haces sets nuevos.'
         : 'Hay que reorganizar la mesa. Así quedan los sets que cambian; el resto sigue igual.', {c:'note'});

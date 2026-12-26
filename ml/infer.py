@@ -152,7 +152,32 @@ def group_sets(tiles):
         sets.append(g)
     return sets
 
-def rack_filter(tiles):
+def blue_below(img, t):
+    """Fracción de píxeles azules (plástico del atril) justo debajo de la ficha."""
+    h = t['w'] * 1.4; dx, dy = -t['ux'], -t['uy']
+    pts = []
+    for a in np.linspace(0.55, 0.95, 5):
+        for b in np.linspace(-0.45, 0.45, 7):
+            x = t['cx'] + dx * a * h + (-dy) * b * t['w']; y = t['cy'] + dy * a * h + dx * b * t['w']
+            if 0 <= x < img.shape[1] and 0 <= y < img.shape[0]: pts.append(img[int(y), int(x)])
+    if not pts: return 0.0
+    hsv = cv2.cvtColor(np.array(pts, np.uint8)[None], cv2.COLOR_RGB2HSV)[0]
+    return float(((hsv[:, 0] >= 95) & (hsv[:, 0] <= 130) & (hsv[:, 1] >= 90) & (hsv[:, 2] >= 50)).mean())
+
+def rack_filter(tiles, H=None, W=None, img=None):
+    if H: tiles = [t for t in tiles if t['cy'] > 0.5 * H]
+    if img is not None:
+        up = [t for t in tiles if t['uy'] < -0.7]
+        seeds = [t for t in up if blue_below(img, t) >= 0.15]
+        # vecinas de pie alineadas con fichas del atril también cuentan
+        changed = True
+        while changed and seeds:
+            changed = False
+            for t in up:
+                if t in seeds: continue
+                if any(abs(t['cx'] - s['cx']) < 1.8 * s['w'] and abs(t['cy'] - s['cy']) < 1.5 * s['w'] * 1.4 and 0.7 < t['w'] / s['w'] < 1.4 for s in seeds):
+                    seeds.append(t); changed = True
+        return sorted(seeds, key=lambda t: (round(t['cy'] / (1.0 * max(1, max(s['w'] for s in seeds)))), t['cx'])) if seeds else []
     if not tiles: return tiles
     up = [t for t in tiles if t['uy'] < -0.7 and t['pn'] >= 0.5] or [t for t in tiles if t['uy'] < -0.7] or tiles
     ref = max(up, key=lambda t: t['w']); h = ref['w'] * 1.4

@@ -151,11 +151,46 @@
     return [...groups.values()].map(g => { const rx = -g[0].uy, ry = g[0].ux; return g.sort((p, q) => (p.cx * rx + p.cy * ry) - (q.cx * rx + q.cy * ry)); });
   }
 
-  function rackFilter(tiles) {
+  // fracción de píxeles azules (plástico del atril) justo debajo de la ficha
+  function blueBelow(src, t) {
+    const h = t.w * 1.4, dx = -t.ux, dy = -t.uy, pts = [];
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 7; j++) {
+      const a = 0.55 + 0.1 * i, b = -0.45 + 0.15 * j;
+      pts.push([t.cx + dx * a * h - dy * b * t.w, t.cy + dy * a * h + dx * b * t.w]);
+    }
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const x0 = Math.max(0, Math.floor(Math.min(...xs))), y0 = Math.max(0, Math.floor(Math.min(...ys)));
+    const x1 = Math.min(src.width - 1, Math.ceil(Math.max(...xs))), y1 = Math.min(src.height - 1, Math.ceil(Math.max(...ys)));
+    if (x1 <= x0 || y1 <= y0) return 0;
+    const d = src.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, x1 - x0 + 1, y1 - y0 + 1), W = x1 - x0 + 1;
+    let blue = 0, n = 0;
+    for (const [x, y] of pts) {
+      const xi = Math.round(x) - x0, yi = Math.round(y) - y0; if (xi < 0 || yi < 0 || xi >= W || yi > y1 - y0) continue;
+      const k = 4 * (yi * W + xi), r = d.data[k] / 255, g = d.data[k + 1] / 255, bb = d.data[k + 2] / 255;
+      const mx = Math.max(r, g, bb), mn = Math.min(r, g, bb), s = mx ? (mx - mn) / mx : 0;
+      let hue = 0; if (mx !== mn) hue = mx === r ? 60 * (((g - bb) / (mx - mn)) % 6) : mx === g ? 60 * ((bb - r) / (mx - mn) + 2) : 60 * ((r - g) / (mx - mn) + 4);
+      if (hue < 0) hue += 360;
+      n++; if (hue >= 190 && hue <= 260 && s >= 0.35 && mx >= 0.2) blue++;
+    }
+    return n ? blue / n : 0;
+  }
+
+  function rackFilter(tiles, H, W, src) {
+    // el atril queda en la parte de abajo y sus fichas están de pie sobre el plástico azul
+    if (H) tiles = tiles.filter(t => t.cy > 0.5 * H);
+    if (src) {
+      const up = tiles.filter(t => t.uy < -0.7), seeds = up.filter(t => blueBelow(src, t) >= 0.15);
+      let changed = true;
+      while (changed && seeds.length) {   // vecinas de pie alineadas con fichas del atril también cuentan
+        changed = false;
+        for (const t of up) if (!seeds.includes(t) && seeds.some(s => Math.abs(t.cx - s.cx) < 1.8 * s.w && Math.abs(t.cy - s.cy) < 1.5 * s.w * 1.4 && t.w / s.w > 0.7 && t.w / s.w < 1.4)) { seeds.push(t); changed = true; }
+      }
+      const mw = Math.max(1, ...seeds.map(s => s.w));
+      return seeds.sort((a, b) => Math.round(a.cy / mw) - Math.round(b.cy / mw) || a.cx - b.cx);
+    }
     if (!tiles.length) return tiles;
     const up = tiles.filter(t => t.uy < -0.7 && t.pn >= 0.5), pool = up.length ? up : tiles.filter(t => t.uy < -0.7).length ? tiles.filter(t => t.uy < -0.7) : tiles;
     const ref = pool.reduce((a, b) => b.w > a.w ? b : a), h = ref.w * 1.4;
-    // fichas de pie, grandes (las más cercanas) y en la franja del atril (admite atril de dos pisos)
     const r = tiles.filter(t => t.w >= 0.62 * ref.w && t.uy < -0.7 && Math.abs(t.cy - ref.cy) < 1.5 * h);
     return r.sort((a, b) => Math.abs(a.cy - b.cy) > h * 0.6 ? a.cy - b.cy : a.cx - b.cx);
   }
@@ -216,7 +251,7 @@
     const t0 = performance.now();
     const tiles = await classify(src, await detect(src));
     const ms = Math.round(performance.now() - t0);
-    if (mode === 'rack') return { rack: rackFilter(tiles), all: tiles, ms };
+    if (mode === 'rack') return { rack: rackFilter(tiles, src.height, src.width, src), all: tiles, ms };
     // fuera detecciones dudosas y aisladas (suelen ser falsos positivos fuera de la mesa)
     const sets = groupSets(tiles).filter(g => !(g.length === 1 && g[0].pn < 0.7));
     return { sets, all: sets.flat(), ms };
