@@ -232,6 +232,18 @@
     const sheet = $('sheet');
     const draw = () => {
       sheet.innerHTML = `<div class="title"><span>Corregir ficha</span><small>${where==='hand'?'atril':'mesa'}</small></div>`;
+      if (t.alt && t.alt.length) {
+        const ab = document.createElement('div'); ab.className = 'row'; ab.style.margin = '0 0 12px';
+        const lb = document.createElement('span'); lb.className = 'note'; lb.textContent = 'Puede ser:'; ab.appendChild(lb);
+        t.alt.forEach(([n, c, p]) => {
+          const b = document.createElement('button'); b.className = 'btn ghost small'; b.style.display = 'flex'; b.style.alignItems = 'center'; b.style.gap = '6px';
+          const el = tileEl(n === 0 ? { joker: true } : { c, n }); el.style.cursor = 'pointer'; b.appendChild(el);
+          const pct = document.createElement('span'); pct.textContent = p + '%'; b.appendChild(pct);
+          b.onclick = () => set(n === 0 ? { joker: true } : { c, n });
+          ab.appendChild(b);
+        });
+        sheet.appendChild(ab);
+      }
       const cb = document.createElement('div'); cb.className='colors';
       ed().names.forEach((n,ci)=>{ const b=document.createElement('button'); b.textContent=n; b.style.background=ed().css[ci]; b.className=ci===selC?'on':''; b.onclick=()=>{selC=ci; draw();}; cb.appendChild(b); });
       const jb=document.createElement('button'); jb.textContent='☺ Comodín'; jb.style.background='#6b4e9b'; jb.onclick=()=>set({joker:true}); cb.appendChild(jb);
@@ -342,7 +354,17 @@
     const h = Math.max(...ts.map(t => t.w)) * 1.4;
     return ts.sort((a, b) => Math.abs(a.cy - b.cy) > h * 0.6 ? a.cy - b.cy : a.cx - b.cx);
   }
-  const toTile = t => { const o = t.num === 0 ? { joker: true } : { c: t.color, n: t.num }; if (t.unsure) o.unsure = true; return o; };
+  const toTile = t => {
+    const o = t.num === 0 ? { joker: true } : { c: t.color, n: t.num }; if (t.unsure) o.unsure = true;
+    // las 3 fichas más probables según el modelo (se ofrecen al corregir)
+    if (t.pnum && t.pcol) {
+      const cand = [[0, 0, t.pnum[0]]];
+      for (let n = 1; n <= 13; n++) for (let c = 0; c < t.pcol.length && c < C(); c++) cand.push([n, c, t.pnum[n] * t.pcol[c]]);
+      const tot = cand.reduce((a, x) => a + x[2], 0) || 1;
+      o.alt = cand.sort((a, b) => b[2] - a[2]).slice(0, 3).map(([n, c, p]) => [n, c, Math.round(100 * p / tot)]);
+    }
+    return o;
+  };
   function syncState() {
     state.hand = rackOrder(worlds.rack.result()).map(toTile);
     const sets = Vision.groupSets(worlds.table.result()).filter(g => !(g.length === 1 && g[0].unsure));
